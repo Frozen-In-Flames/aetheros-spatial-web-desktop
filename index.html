@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AetherOS: The Spatial Web Desktop</title>
+<script src="https://cdn.tailwindcss.com/3.4.16"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.454.0/dist/umd/lucide.min.js"></script>
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #050510; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #e5e7eb; }
+  #scene-container { position: fixed; inset: 0; z-index: 0; }
+  #scene-container canvas { display: block; }
+  #desktop { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+  #desktop .aether-window { pointer-events: auto; }
+
+  .aether-window {
+    position: absolute;
+    background: rgba(17, 24, 39, 0.9);
+    border: 1px solid #4b5563;
+    border-radius: 12px;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-width: 300px;
+    min-height: 200px;
+  }
+  .aether-window.focused { box-shadow: 0 0 0 2px #06b6d4, 0 25px 50px -12px rgba(0, 0, 0, 0.7); }
+  .aether-titlebar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px; cursor: grab; user-select: none;
+    background: rgba(31, 41, 55, 0.7);
+    border-bottom: 1px solid rgba(75, 85, 99, 0.6);
+    flex: none; touch-action: none;
+  }
+  .aether-titlebar:active { cursor: grabbing; }
+  .aether-titlebar .traffic { display: flex; gap: 6px; align-items: center; }
+  .aether-titlebar .traffic button {
+    width: 12px; height: 12px; border-radius: 9999px; border: none;
+    padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .aether-titlebar .traffic button svg { width: 8px; height: 8px; color: rgba(0,0,0,0.7); opacity: 0; }
+  .aether-titlebar .traffic button:hover svg { opacity: 1; }
+  .btn-close { background: #ef4444; }
+  .btn-min { background: #f59e0b; }
+  .btn-max { background: #22c55e; }
+  .aether-titlebar .win-title { font-size: 13px; font-weight: 600; color: #f3f4f6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .aether-body { flex: 1; overflow: auto; padding: 12px; }
+  .resizer { position: absolute; z-index: 20; touch-action: none; }
+  .resizer.n  { top: -4px; left: 8px; right: 8px; height: 8px; cursor: ns-resize; }
+  .resizer.s  { bottom: -4px; left: 8px; right: 8px; height: 8px; cursor: ns-resize; }
+  .resizer.e  { right: -4px; top: 8px; bottom: 8px; width: 8px; cursor: ew-resize; }
+  .resizer.w  { left: -4px; top: 8px; bottom: 8px; width: 8px; cursor: ew-resize; }
+  .resizer.ne { top: -4px; right: -4px; width: 12px; height: 12px; cursor: nesw-resize; }
+  .resizer.nw { top: -4px; left: -4px; width: 12px; height: 12px; cursor: nwse-resize; }
+  .resizer.se { bottom: -4px; right: -4px; width: 12px; height: 12px; cursor: nwse-resize; }
+  .resizer.sw { bottom: -4px; left: -4px; width: 12px; height: 12px; cursor: nesw-resize; }
+
+  #statusbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 40;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px;
+    background: rgba(17, 24, 39, 0.85);
+    border-bottom: 1px solid rgba(75, 85, 99, 0.5);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    font-size: 13px;
+  }
+  #taskbar {
+    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 40;
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px 12px; border-radius: 16px;
+    background: rgba(17, 24, 39, 0.85);
+    border: 1px solid rgba(75, 85, 99, 0.6);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    max-width: calc(100vw - 24px); overflow-x: auto;
+  }
+  .dock-btn {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 6px 10px; border-radius: 10px; border: none; background: transparent;
+    color: #d1d5db; cursor: pointer; font-size: 10px; white-space: nowrap;
+  }
+  .dock-btn:hover { background: rgba(75, 85, 99, 0.5); color: #fff; }
+  .dock-btn.active { background: rgba(6, 182, 212, 0.25); color: #67e8f9; }
+  .dock-btn svg { width: 22px; height: 22px; }
+  .dock-sep { width: 1px; align-self: stretch; background: rgba(75, 85, 99, 0.6); margin: 2px 4px; }
+  .min-chip {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(6, 182, 212, 0.5);
+    background: rgba(6, 182, 212, 0.15); color: #a5f3fc; cursor: pointer; font-size: 11px;
+    white-space: nowrap;
+  }
+  .min-chip:hover { background: rgba(6, 182, 212, 0.3); }
+  .min-chip svg { width: 14px; height: 14px; }
+
+  #notif-center {
+    position: fixed; top: 44px; right: 12px; z-index: 60; width: 320px; max-width: calc(100vw - 24px);
+    background: rgba(17, 24, 39, 0.95); border: 1px solid #4b5563; border-radius: 12px;
+    box-shadow: 0 25px 50px -12px rgba(0,0,0,0.7); backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px); overflow: hidden;
+  }
+  .notif-item { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-bottom: 1px solid rgba(75,85,99,0.4); font-size: 13px; }
+  .notif-item:last-child { border-bottom: none; }
+  .notif-item .notif-dismiss { margin-left: auto; background: transparent; border: none; color: #9ca3af; cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1; }
+  .notif-item .notif-dismiss:hover { color: #fff; }
+  #notif-badge {
+    position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px;
+    border-radius: 9999px; background: #ef4444; color: #fff; font-size: 10px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; padding: 0 4px;
+  }
+  #notif-badge.flash { animation: badge-flash 0.5s ease-in-out 10; }
+  @keyframes badge-flash { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.4); } }
+
+  #modal-root { position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); }
+  #modal-root.open { display: flex; }
+  .aether-modal {
+    width: 380px; max-width: calc(100vw - 32px);
+    background: rgba(17, 24, 39, 0.97); border: 1px solid #4b5563; border-radius: 12px;
+    box-shadow: 0 25px 50px -12px rgba(0,0,0,0.8); padding: 16px;
+  }
+  .aether-btn {
+    padding: 6px 14px; border-radius: 8px; border: 1px solid #4b5563;
+    background: #1f2937; color: #e5e7eb; cursor: pointer; font-size: 13px;
+  }
+  .aether-btn:hover { background: #374151; }
+  .aether-btn.primary { background: #0891b2; border-color: #0891b2; color: #fff; }
+  .aether-btn.primary:hover { background: #06b6d4; }
+  .aether-btn.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+
+  .term-output { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  .term-input-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .term-input { flex: 1; background: transparent; border: none; outline: none; color: #a5f3fc; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .file-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .file-row:hover { background: rgba(75, 85, 99, 0.5); }
+  .file-row svg { width: 16px; height: 16px; color: #67e8f9; flex: none; }
+  #cdn-error {
+    position: fixed; inset: 0; z-index: 200; display: none; align-items: center; justify-content: center;
+    background: rgba(5, 5, 16, 0.92); padding: 20px;
+  }
+  #cdn-error.open { display: flex; }
+  .clip-block { border-radius: 6px; padding: 6px 8px; font-size: 11px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div id="scene-container"></div>
+<div id="desktop"></div>
+
+<div id="statusbar">
+  <div class="flex items-center gap-2">
+    <i data-lucide="sparkles" class="w-4 h-4 text-cyan-400"></i>
+    <span class="font-semibold text-gray-100">AetherOS</span>
+    <span class="hidden sm:inline text-gray-400">Spatial Web Desktop</span>
+  </div>
+  <div class="flex items-center gap-4">
+    <span class="flex items-center gap-1.5 text-gray-300" title="AetherOS v1 runs fully on this device. No network is used.">
+      <i data-lucide="hard-drive" class="w-4 h-4 text-emerald-400"></i>
+      <span>Local only</span>
+    </span>
+    <span id="clock" class="text-gray-200 tabular-nums">--</span>
+    <div class="relative">
+      <button id="notif-bell" class="flex items-center justify-center w-7 h-7 rounded-md hover:bg-gray-700 text-gray-200" title="Notifications" aria-label="Notifications">
+        <i data-lucide="bell" class="w-4 h-4"></i>
+      </button>
+      <span id="notif-badge" style="display:none">0</span>
+    </div>
+  </div>
+</div>
+
+<div id="notif-center" style="display:none">
+  <div class="flex items-center justify-between px-3 py-2 border-b border-gray-700">
+    <span class="text-sm font-semibold">Notifications</span>
+    <span id="notif-count" class="text-xs text-gray-400">0 notifications</span>
+  </div>
+  <div id="notif-list"></div>
+</div>
+
+<div id="taskbar"></div>
+
+<div id="modal-root">
+  <div class="aether-modal">
+    <h3 id="modal-title" class="text-base font-semibold mb-2">Message</h3>
+    <p id="modal-message" class="text-sm text-gray-300 mb-4 whitespace-pre-wrap break-words"></p>
+    <div id="modal-buttons" class="flex justify-end gap-2"></div>
+  </div>
+</div>
+
+<div id="cdn-error">
+  <div class="aether-modal" style="width:460px">
+    <h3 class="text-base font-semibold mb-2">AetherOS could not load a required library</h3>
+    <p id="cdn-error-message" class="text-sm text-gray-300 mb-4"></p>
+    <p class="text-sm text-gray-400 mb-4">Check your connection and reload the page. The desktop will not render correctly until all three libraries load.</p>
+    <div class="flex justify-end gap-2">
+      <button class="aether-btn" onclick="document.getElementById('cdn-error').classList.remove('open')">Continue anyway</button>
+      <button class="aether-btn primary" onclick="location.reload()">Reload</button>
+    </div>
+  </div>
+</div>
+<script>
+'use strict';
+/* AetherOS v1.0.0 - a whole desktop OS in one HTML file. Local only, no server, no account. */
+
+/* ---------- File system (localStorage-backed, seed defaults on first run) ---------- */
+const FS_KEY = 'aetherOS_filesystem';
+
+function seedFilesystem() {
+  return {
+    User: {
+      Documents: {
+        'README.txt': 'Welcome to AetherOS.\n\nThis desktop runs entirely in your browser. Files you save here are stored in this browser only, under local storage, and they survive closing the tab.\n\nTry the apps on the taskbar: the Terminal, Scribe, Helix, Prism Paint, and VR-Clip Studio.',
+        'notes.scribe': 'My first note in AetherOS.\n\nEdit this text in Scribe, press Save, then open it in Helix to see the same file. Both apps share one file system.'
+      },
+      Images: {},
+      Projects: {}
+    },
+    System: {
+      logs: {},
+      bin: {}
+    }
+  };
+}
+
+let filesystem = null;
+
+function saveFilesystem() {
+  try {
+    localStorage.setItem(FS_KEY, JSON.stringify(filesystem));
+    return true;
+  } catch (e) {
+    postNotification('Could not save the file system: ' + e.message);
+    return false;
+  }
+}
+
+function loadFilesystem() {
+  try {
+    const raw = localStorage.getItem(FS_KEY);
+    if (!raw) {
+      filesystem = seedFilesystem();
+      saveFilesystem();
+      return;
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.User || !parsed.System) {
+      throw new Error('stored file system has an unexpected shape');
+    }
+    filesystem = parsed;
+  } catch (e) {
+    filesystem = seedFilesystem();
+    try { localStorage.setItem(FS_KEY, JSON.stringify(filesystem)); } catch (e2) { /* storage unavailable, keep in-memory copy */ }
+    setTimeout(function () {
+      postNotification('Stored file system was corrupted or unreadable, so AetherOS restored the seed defaults. Your previous stored files could not be recovered.');
+    }, 300);
+  }
+}
+
+function getNode(path) {
+  let node = filesystem;
+  for (const part of path) {
+    if (node && typeof node === 'object' && part in node) node = node[part];
+    else return undefined;
+  }
+  return node;
+}
+
+function setFile(path, content) {
+  let node = filesystem;
+  for (let i = 0; i < path.length - 1; i++) {
+    if (!node[path[i]] || typeof node[path[i]] !== 'object') node[path[i]] = {};
+    node = node[path[i]];
+  }
+  node[path[path.length - 1]] = content;
+  return saveFilesystem();
+}
+
+/* ---------- Notifications ---------- */
+const notifications = [];
+const MAX_NOTIFICATIONS = 5;
+
+function postNotification(message) {
+  notifications.unshift({ message: message, time: new Date() });
+  if (notifications.length > MAX_NOTIFICATIONS) notifications.length = MAX_NOTIFICATIONS;
+  renderNotifications();
+  const badge = document.getElementById('notif-badge');
+  badge.style.display = 'flex';
+  badge.textContent = String(notifications.length);
+  badge.classList.remove('flash');
+  void badge.offsetWidth;
+  badge.classList.add('flash');
+  setTimeout(function () { badge.classList.remove('flash'); }, 5000);
+}
+
+function renderNotifications() {
+  const list = document.getElementById('notif-list');
+  const count = document.getElementById('notif-count');
+  count.textContent = notifications.length + (notifications.length === 1 ? ' notification' : ' notifications');
+  if (notifications.length === 0) {
+    list.innerHTML = '<div class="px-3 py-4 text-sm text-gray-400">No notifications yet.</div>';
+    return;
+  }
+  list.innerHTML = '';
+  notifications.forEach(function (n, idx) {
+    const row = document.createElement('div');
+    row.className = 'notif-item';
+    const text = document.createElement('span');
+    text.textContent = n.message;
+    const dismiss = document.createElement('button');
+    dismiss.className = 'notif-dismiss';
+    dismiss.textContent = 'x';
+    dismiss.setAttribute('aria-label', 'Dismiss notification');
+    dismiss.addEventListener('click', function () {
+      notifications.splice(idx, 1);
+      const badge = document.getElementById('notif-badge');
+      if (notifications.length === 0) badge.style.display = 'none';
+      else badge.textContent = String(notifications.length);
+      renderNotifications();
+    });
+    row.appendChild(text);
+    row.appendChild(dismiss);
+    list.appendChild(row);
+  });
+}
+
+/* ---------- Modal (custom replacement for alert and confirm) ---------- */
+function showModal(title, message, options) {
+  options = options || {};
+  return new Promise(function (resolve) {
+    const root = document.getElementById('modal-root');
+    document.getElementById('modal-title').textContent = title;
+    document.getElementById('modal-message').textContent = message;
+    const buttons = document.getElementById('modal-buttons');
+    buttons.innerHTML = '';
+    function close(value) {
+      root.classList.remove('open');
+      resolve(value);
+    }
+    if (options.confirm) {
+      const cancel = document.createElement('button');
+      cancel.className = 'aether-btn';
+      cancel.textContent = options.cancelLabel || 'Cancel';
+      cancel.addEventListener('click', function () { close(false); });
+      const ok = document.createElement('button');
+      ok.className = 'aether-btn ' + (options.danger ? 'danger' : 'primary');
+      ok.textContent = options.confirmLabel || 'OK';
+      ok.addEventListener('click', function () { close(true); });
+      buttons.appendChild(cancel);
+      buttons.appendChild(ok);
+    } else {
+      const ok = document.createElement('button');
+      ok.className = 'aether-btn primary';
+      ok.textContent = 'OK';
+      ok.addEventListener('click', function () { close(true); });
+      buttons.appendChild(ok);
+    }
+    root.classList.add('open');
+  });
+}
+
+/* ---------- Window manager ---------- */
+let zTop = 10;
+const openWindows = {};
+const MIN_W = 300, MIN_H = 200;
+
+class Window {
+  constructor(appId, def) {
+    this.appId = appId;
+    this.def = def;
+    this.maximized = false;
+    this.savedRect = null;
+
+    const el = document.createElement('div');
+    el.className = 'aether-window';
+    el.style.width = def.width + 'px';
+    el.style.height = def.height + 'px';
+    const cascade = (Object.keys(openWindows).length % 6) * 36;
+    el.style.left = Math.max(8, (def.x || 60) + cascade) + 'px';
+    el.style.top = Math.max(44, (def.y || 60) + cascade) + 'px';
+    el.dataset.appId = appId;
+    this.el = el;
+
+    const titlebar = document.createElement('div');
+    titlebar.className = 'aether-titlebar';
+    titlebar.innerHTML =
+      '<div class="traffic">' +
+        '<button class="btn-close" title="Close" aria-label="Close"><i data-lucide="x"></i></button>' +
+        '<button class="btn-min" title="Minimize" aria-label="Minimize"><i data-lucide="minus"></i></button>' +
+        '<button class="btn-max" title="Maximize" aria-label="Maximize"><i data-lucide="square"></i></button>' +
+      '</div>' +
+      '<span class="win-title"></span>';
+    titlebar.querySelector('.win-title').textContent = def.title;
+    el.appendChild(titlebar);
+    this.titlebar = titlebar;
+
+    const body = document.createElement('div');
+    body.className = 'aether-body';
+    el.appendChild(body);
+    this.body = body;
+
+    const dirs = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
+    dirs.forEach(function (dir) {
+      const r = document.createElement('div');
+      r.className = 'resizer ' + dir;
+      r.dataset.dir = dir;
+      el.appendChild(r);
+    });
+
+    titlebar.querySelector('.btn-close').addEventListener('click', (e) => { e.stopPropagation(); this.requestClose(); });
+    titlebar.querySelector('.btn-min').addEventListener('click', (e) => { e.stopPropagation(); this.minimize(); });
+    titlebar.querySelector('.btn-max').addEventListener('click', (e) => { e.stopPropagation(); this.toggleMaximize(); });
+    el.addEventListener('pointerdown', () => this.focus());
+    titlebar.addEventListener('pointerdown', (e) => this.startDrag(e));
+    el.querySelectorAll('.resizer').forEach((r) => {
+      r.addEventListener('pointerdown', (e) => this.startResize(e, r.dataset.dir));
+    });
+
+    document.getElementById('desktop').appendChild(el);
+    if (window.lucide) lucide.createIcons();
+    if (typeof def.build === 'function') def.build(this);
+    this.focus();
+    openWindows[appId] = this;
+    renderTaskbar();
+  }
+
+  focus() {
+    zTop += 1;
+    this.el.style.zIndex = String(zTop);
+    document.querySelectorAll('.aether-window').forEach(function (w) { w.classList.remove('focused'); });
+    this.el.classList.add('focused');
+    renderTaskbar();
+  }
+
+  startDrag(e) {
+    if (e.target.closest('.traffic button')) return;
+    if (this.maximized) return;
+    e.preventDefault();
+    this.focus();
+    const startX = e.clientX, startY = e.clientY;
+    const origLeft = this.el.offsetLeft, origTop = this.el.offsetTop;
+    const self = this;
+    function onMove(ev) {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      const newLeft = Math.max(0, Math.min(window.innerWidth - 60, origLeft + dx));
+      const newTop = Math.max(36, Math.min(window.innerHeight - 60, origTop + dy));
+      self.el.style.left = newLeft + 'px';
+      self.el.style.top = newTop + 'px';
+    }
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  startResize(e, dir) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.focus();
+    if (this.maximized) return;
+    const startX = e.clientX, startY = e.clientY;
+    const startW = this.el.offsetWidth, startH = this.el.offsetHeight;
+    const startL = this.el.offsetLeft, startT = this.el.offsetTop;
+    const self = this;
+    function onMove(ev) {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      let w = startW, h = startH, l = startL, t = startT;
+      if (dir.indexOf('e') !== -1) w = startW + dx;
+      if (dir.indexOf('s') !== -1) h = startH + dy;
+      if (dir.indexOf('w') !== -1) { w = startW - dx; l = startL + dx; }
+      if (dir.indexOf('n') !== -1) { h = startH - dy; t = startT + dy; }
+      if (w < MIN_W) { if (dir.indexOf('w') !== -1) l -= (MIN_W - w); w = MIN_W; }
+      if (h < MIN_H) { if (dir.indexOf('n') !== -1) t -= (MIN_H - h); h = MIN_H; }
+      if (t < 36) { h -= (36 - t); t = 36; }
+      if (h < MIN_H) h = MIN_H;
+      self.el.style.width = w + 'px';
+      self.el.style.height = h + 'px';
+      self.el.style.left = Math.max(0, l) + 'px';
+      self.el.style.top = t + 'px';
+    }
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  minimize() {
+    this.el.style.display = 'none';
+    this.minimized = true;
+    renderTaskbar();
+    postNotification(this.def.title + ' minimized to the taskbar.');
+  }
+
+  restore() {
+    this.el.style.display = 'flex';
+    this.minimized = false;
+    this.focus();
+    renderTaskbar();
+  }
+
+  toggleMaximize() {
+    if (!this.maximized) {
+      this.savedRect = {
+        left: this.el.style.left, top: this.el.style.top,
+        width: this.el.style.width, height: this.el.style.height
+      };
+      this.el.style.left = '0px';
+      this.el.style.top = '36px';
+      this.el.style.width = '100vw';
+      this.el.style.height = 'calc(100vh - 36px)';
+      this.maximized = true;
+    } else {
+      this.el.style.left = this.savedRect.left;
+      this.el.style.top = this.savedRect.top;
+      this.el.style.width = this.savedRect.width;
+      this.el.style.height = this.savedRect.height;
+      this.maximized = false;
+    }
+    this.focus();
+  }
+
+  requestClose() {
+    const self = this;
+    showModal('Close ' + this.def.title + '?', 'Close this window? Any unsaved work in it will be lost.', { confirm: true, confirmLabel: 'Close', danger: true }).then(function (ok) {
+      if (!ok) return;
+      self.close();
+      postNotification(self.def.title + ' closed.');
+    });
+  }
+
+  close() {
+    if (this.el.parentNode) this.el.parentNode.removeChild(this.el);
+    delete openWindows[this.appId];
+    renderTaskbar();
+  }
+}
+</script>
+<script>
+'use strict';
+/* ---------- Apps ---------- */
+
+function buildTerminal(win) {
+  const body = win.body;
+  body.style.background = '#0f172a';
+  body.style.display = 'flex';
+  body.style.flexDirection = 'column';
+  body.style.padding = '10px';
+  const output = document.createElement('div');
+  output.className = 'term-output';
+  output.style.flex = '1';
+  output.style.overflowY = 'auto';
+  output.style.color = '#e5e7eb';
+  const row = document.createElement('div');
+  row.className = 'term-input-row';
+  const prompt = document.createElement('span');
+  prompt.className = 'mono';
+  prompt.style.color = '#22d3ee';
+  prompt.style.fontSize = '13px';
+  prompt.textContent = 'aether@os:~$';
+  const input = document.createElement('input');
+  input.className = 'term-input';
+  input.type = 'text';
+  input.setAttribute('aria-label', 'Terminal input');
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  row.appendChild(prompt);
+  row.appendChild(input);
+  body.appendChild(output);
+  body.appendChild(row);
+
+  function print(text, color) {
+    const line = document.createElement('div');
+    if (color) line.style.color = color;
+    line.textContent = text;
+    output.appendChild(line);
+    output.scrollTop = output.scrollHeight;
+  }
+
+  function runCommand(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    print('aether@os:~$ ' + trimmed, '#67e8f9');
+    const parts = trimmed.split(/\s+/);
+    const cmd = parts[0].toLowerCase();
+    const args = parts.slice(1);
+    if (cmd === 'help') {
+      print('Available commands:');
+      print('  help   - Show this help');
+      print('  ls     - List the top-level folders in /User');
+      print('  time   - Show the current date and time');
+      print('  save   - Save the file system to local storage');
+      print('  clear  - Clear the terminal');
+      print('  aether - About AetherOS');
+      print('  echo   - Print the text after echo');
+    } else if (cmd === 'ls') {
+      const user = getNode(['User']) || {};
+      const names = Object.keys(user);
+      print(names.length ? names.join('   ') : '(empty)');
+    } else if (cmd === 'time') {
+      print(new Date().toString());
+    } else if (cmd === 'save') {
+      if (saveFilesystem()) print('File system saved to local storage.');
+      else print('Save failed. See the notification for details.', '#f87171');
+    } else if (cmd === 'clear') {
+      output.innerHTML = '';
+    } else if (cmd === 'aether') {
+      print('AetherOS v1.0.3 - The Spatial Web Desktop');
+      print('A whole desktop OS in one HTML file. Local only, no server, no account.');
+    } else if (cmd === 'echo') {
+      print(args.join(' '));
+    } else {
+      print('Command not found: ' + cmd + '. Type "help" for a list of commands.', '#f87171');
+    }
+  }
+
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      const value = input.value;
+      input.value = '';
+      runCommand(value);
+    }
+  });
+  body.addEventListener('click', function () { input.focus(); });
+  print('Welcome to AetherOS');
+  print('AetherOS Terminal v1.0.3');
+  print('Type "help" to see available commands.');
+  setTimeout(function () { input.focus(); }, 50);
+}
+
+function buildScribe(win) {
+  const body = win.body;
+  body.style.display = 'flex';
+  body.style.flexDirection = 'column';
+  body.style.gap = '8px';
+
+  const toolbar = document.createElement('div');
+  toolbar.className = 'flex items-center gap-2';
+  const saveBtn = document.createElement('button');
+  saveBtn.className = 'aether-btn primary';
+  saveBtn.textContent = 'Save';
+  const loadBtn = document.createElement('button');
+  loadBtn.className = 'aether-btn';
+  loadBtn.textContent = 'Load';
+  const status = document.createElement('span');
+  status.className = 'text-xs text-gray-400 ml-1';
+  status.textContent = 'Loaded notes.scribe';
+  toolbar.appendChild(saveBtn);
+  toolbar.appendChild(loadBtn);
+  toolbar.appendChild(status);
+
+  const area = document.createElement('textarea');
+  area.className = 'mono';
+  area.style.flex = '1';
+  area.style.width = '100%';
+  area.style.background = '#0f172a';
+  area.style.border = '1px solid #4b5563';
+  area.style.borderRadius = '8px';
+  area.style.padding = '10px';
+  area.style.color = '#e5e7eb';
+  area.style.fontSize = '13px';
+  area.style.resize = 'none';
+  area.style.outline = 'none';
+  area.setAttribute('aria-label', 'Scribe text editor');
+  area.value = getNode(['User', 'Documents', 'notes.scribe']) || '';
+
+  body.appendChild(toolbar);
+  body.appendChild(area);
+
+  function savedText() { return getNode(['User', 'Documents', 'notes.scribe']) || ''; }
+
+  saveBtn.addEventListener('click', function () {
+    setFile(['User', 'Documents', 'notes.scribe'], area.value);
+    status.textContent = 'Saved to notes.scribe';
+    postNotification('Scribe saved notes.scribe.');
+  });
+  loadBtn.addEventListener('click', function () {
+    area.value = savedText();
+    status.textContent = 'Loaded notes.scribe';
+  });
+  const checker = setInterval(function () {
+    if (!document.body.contains(area)) { clearInterval(checker); return; }
+    if (area.value !== savedText()) status.textContent = 'Unsaved changes';
+    else if (status.textContent === 'Unsaved changes') status.textContent = 'Saved to notes.scribe';
+  }, 5000);
+}
+
+function buildHelix(win) {
+  const body = win.body;
+  body.style.display = 'flex';
+  body.style.flexDirection = 'column';
+  body.style.gap = '8px';
+  let currentPath = ['User', 'Documents'];
+
+  const pathBar = document.createElement('div');
+  pathBar.className = 'mono text-sm text-cyan-300 bg-slate-800 rounded-lg px-3 py-2';
+  const list = document.createElement('div');
+  list.style.flex = '1';
+  list.style.overflowY = 'auto';
+  body.appendChild(pathBar);
+  body.appendChild(list);
+
+  function render() {
+    pathBar.textContent = '/' + currentPath.join('/');
+    list.innerHTML = '';
+    const node = getNode(currentPath);
+    if (!node || typeof node !== 'object') {
+      list.innerHTML = '<div class="text-sm text-gray-400 px-2 py-2">Folder not found.</div>';
+      return;
+    }
+    if (currentPath.length > 0) {
+      const up = document.createElement('div');
+      up.className = 'file-row';
+      up.innerHTML = '<i data-lucide="corner-left-up"></i><span>..</span>';
+      up.addEventListener('click', function () {
+        currentPath = currentPath.slice(0, -1);
+        render();
+      });
+      list.appendChild(up);
+    }
+    const names = Object.keys(node).sort();
+    if (names.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'text-sm text-gray-400 px-2 py-2';
+      empty.textContent = 'This folder is empty.';
+      list.appendChild(empty);
+    }
+    names.forEach(function (name) {
+      const row = document.createElement('div');
+      row.className = 'file-row';
+      const icon = document.createElement('i');
+      icon.setAttribute('data-lucide', (node[name] !== null && typeof node[name] === 'object') ? 'folder' : 'file-text');
+      const label = document.createElement('span');
+      label.textContent = name;
+      row.appendChild(icon);
+      row.appendChild(label);
+      row.addEventListener('click', function () {
+        // Read the live value at click time, not the render-time snapshot,
+        // so a file saved by another app (for example Scribe) shows its
+        // newest text here.
+        const live = getNode(currentPath.concat([name]));
+        const isDir = live !== null && typeof live === 'object';
+        if (isDir) {
+          currentPath = currentPath.concat([name]);
+          render();
+        } else {
+          const text = typeof live === 'string' ? live : JSON.stringify(live, null, 2);
+          showModal(name, text.slice(0, 500));
+        }
+      });
+      list.appendChild(row);
+    });
+    if (window.lucide) lucide.createIcons();
+  }
+  render();
+}
+</script>
+<script>
+'use strict';
+/* ---------- Prism Paint ---------- */
+
+function buildPaint(win) {
+  const body = win.body;
+  body.style.display = 'flex';
+  body.style.flexDirection = 'column';
+  body.style.gap = '8px';
+
+  const toolbar = document.createElement('div');
+  toolbar.className = 'flex items-center gap-3 flex-wrap';
+  const colorLabel = document.createElement('label');
+  colorLabel.className = 'text-xs text-gray-300 flex items-center gap-1';
+  colorLabel.textContent = 'Color';
+  const color = document.createElement('input');
+  color.type = 'color';
+  color.value = '#06b6d4';
+  color.style.width = '36px';
+  color.style.height = '28px';
+  color.style.padding = '0';
+  color.style.border = '1px solid #4b5563';
+  color.style.borderRadius = '6px';
+  color.style.background = 'transparent';
+  color.setAttribute('aria-label', 'Brush color');
+  colorLabel.appendChild(color);
+
+  const sizeLabel = document.createElement('label');
+  sizeLabel.className = 'text-xs text-gray-300 flex items-center gap-2';
+  const sizeText = document.createElement('span');
+  sizeText.textContent = 'Brush 8px';
+  const size = document.createElement('input');
+  size.type = 'range';
+  size.min = '1';
+  size.max = '50';
+  size.value = '8';
+  size.setAttribute('aria-label', 'Brush size');
+  size.addEventListener('input', function () { sizeText.textContent = 'Brush ' + size.value + 'px'; });
+  sizeLabel.appendChild(sizeText);
+  sizeLabel.appendChild(size);
+
+  const clearBtn = document.createElement('button');
+  clearBtn.className = 'aether-btn';
+  clearBtn.textContent = 'Clear';
+  const note = document.createElement('span');
+  note.className = 'text-xs text-gray-400';
+  note.textContent = 'Drawings last for this session only.';
+  toolbar.appendChild(colorLabel);
+  toolbar.appendChild(sizeLabel);
+  toolbar.appendChild(clearBtn);
+  toolbar.appendChild(note);
+
+  const canvas = document.createElement('canvas');
+  canvas.style.flex = '1';
+  canvas.style.width = '100%';
+  canvas.style.background = '#f8fafc';
+  canvas.style.borderRadius = '8px';
+  canvas.style.border = '1px solid #4b5563';
+  canvas.style.touchAction = 'none';
+  canvas.style.cursor = 'crosshair';
+  body.appendChild(toolbar);
+  body.appendChild(canvas);
+
+  const ctx = canvas.getContext('2d');
+  function fitCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
+    const old = document.createElement('canvas');
+    old.width = canvas.width;
+    old.height = canvas.height;
+    if (canvas.width > 0) old.getContext('2d').drawImage(canvas, 0, 0);
+    canvas.width = Math.floor(rect.width);
+    canvas.height = Math.floor(rect.height);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (old.width > 0) ctx.drawImage(old, 0, 0);
+  }
+  requestAnimationFrame(fitCanvas);
+  window.addEventListener('resize', fitCanvas);
+
+  let drawing = false;
+  let lastX = 0, lastY = 0;
+  function pos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+  canvas.addEventListener('pointerdown', function (e) {
+    drawing = true;
+    const p = pos(e);
+    lastX = p.x; lastY = p.y;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    if (!drawing) return;
+    const p = pos(e);
+    ctx.strokeStyle = color.value;
+    ctx.lineWidth = Number(size.value);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(lastX, lastY);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    lastX = p.x; lastY = p.y;
+  });
+  function stopDraw() { drawing = false; }
+  canvas.addEventListener('pointerup', stopDraw);
+  canvas.addEventListener('pointerleave', stopDraw);
+
+  clearBtn.addEventListener('click', function () {
+    showModal('Clear the canvas?', 'Erase everything on the canvas? This cannot be undone.', { confirm: true, confirmLabel: 'Clear', danger: true }).then(function (ok) {
+      if (!ok) return;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      postNotification('Prism Paint canvas cleared.');
+    });
+  });
+}
+
+/* ---------- VR-Clip Studio (labeled UI mock, per the article) ---------- */
+
+function buildVRClip(win) {
+  const body = win.body;
+  body.style.display = 'flex';
+  body.style.flexDirection = 'column';
+  body.style.gap = '10px';
+
+  const label = document.createElement('div');
+  label.className = 'text-xs font-semibold tracking-wide text-amber-300 bg-amber-900/40 border border-amber-700 rounded-lg px-3 py-2';
+  label.textContent = 'Conceptual Module: this is a UI mock. No video is rendered or exported in AetherOS v1.';
+  body.appendChild(label);
+
+  const preview = document.createElement('div');
+  preview.className = 'rounded-lg border border-gray-600 flex items-center justify-center';
+  preview.style.height = '150px';
+  preview.style.background = 'linear-gradient(135deg, #1e1b4b, #4c1d95, #0e7490)';
+  preview.innerHTML = '<div class="flex flex-col items-center gap-1 text-gray-200"><i data-lucide="play-circle" class="w-10 h-10"></i><span class="text-xs">Preview: no media loaded</span></div>';
+  body.appendChild(preview);
+
+  const binTitle = document.createElement('div');
+  binTitle.className = 'text-xs font-semibold text-gray-300';
+  binTitle.textContent = 'Asset Bin';
+  body.appendChild(binTitle);
+  const bin = document.createElement('div');
+  bin.className = 'flex gap-2 flex-wrap';
+  ['clip-aether-01.mp4', 'clip-aether-02.mp4', 'title-card.png'].forEach(function (name, i) {
+    const chip = document.createElement('div');
+    chip.className = 'flex items-center gap-1 text-xs bg-slate-800 border border-gray-600 rounded-md px-2 py-1.5';
+    chip.innerHTML = '<i data-lucide="film" class="w-3.5 h-3.5 text-cyan-400"></i><span></span>';
+    chip.querySelector('span').textContent = name;
+    bin.appendChild(chip);
+  });
+  body.appendChild(bin);
+
+  const tlTitle = document.createElement('div');
+  tlTitle.className = 'text-xs font-semibold text-gray-300';
+  tlTitle.textContent = 'Timeline';
+  body.appendChild(tlTitle);
+  const timeline = document.createElement('div');
+  timeline.className = 'flex gap-1 rounded-lg bg-slate-800 border border-gray-600 p-2 overflow-x-auto';
+  const clips = [
+    { name: 'Intro', color: '#0891b2', w: 110 },
+    { name: 'Orbit shot', color: '#7c3aed', w: 170 },
+    { name: 'Title card', color: '#059669', w: 90 },
+    { name: 'Outro', color: '#db2777', w: 120 }
+  ];
+  clips.forEach(function (c) {
+    const block = document.createElement('div');
+    block.className = 'clip-block';
+    block.style.background = c.color;
+    block.style.width = c.w + 'px';
+    block.style.flex = 'none';
+    block.textContent = c.name;
+    timeline.appendChild(block);
+  });
+  body.appendChild(timeline);
+
+  const renderBtn = document.createElement('button');
+  renderBtn.className = 'aether-btn primary self-start';
+  renderBtn.textContent = 'Render to AetherLink';
+  renderBtn.addEventListener('click', function () {
+    postNotification('Rendering is not implemented in AetherOS v1. VR-Clip Studio is a UI mock; a real render backend is deferred.');
+  });
+  body.appendChild(renderBtn);
+  if (window.lucide) lucide.createIcons();
+}
+
+/* ---------- App registry, taskbar, clock ---------- */
+
+const apps = {
+  terminal: { title: 'AetherOS Terminal', icon: 'terminal', width: 640, height: 420, x: 60, y: 60, build: buildTerminal },
+  scribe: { title: 'Scribe Text Editor (Notes.scribe)', icon: 'pen-line', width: 560, height: 420, x: 120, y: 80, build: buildScribe },
+  helix: { title: 'Helix File Manager (/User/Documents)', icon: 'folder', width: 520, height: 420, x: 180, y: 100, build: buildHelix },
+  paint: { title: 'Prism Paint Tool', icon: 'palette', width: 600, height: 460, x: 240, y: 120, build: buildPaint },
+  vrclip: { title: 'VR-Clip Studio (Mock Video Editor)', icon: 'clapperboard', width: 600, height: 480, x: 300, y: 140, build: buildVRClip }
+};
+
+function launchApp(appId) {
+  const def = apps[appId];
+  if (!def) return;
+  const existing = openWindows[appId];
+  if (existing) {
+    if (existing.minimized) existing.restore();
+    else existing.focus();
+    return;
+  }
+  new Window(appId, def);
+  postNotification(def.title + ' launched.');
+}
+window.launchApp = launchApp;
+
+function renderTaskbar() {
+  const bar = document.getElementById('taskbar');
+  bar.innerHTML = '';
+  Object.keys(apps).forEach(function (appId) {
+    const def = apps[appId];
+    const btn = document.createElement('button');
+    btn.className = 'dock-btn' + (openWindows[appId] && !openWindows[appId].minimized ? ' active' : '');
+    btn.title = def.title;
+    btn.innerHTML = '<i data-lucide="' + def.icon + '"></i><span></span>';
+    btn.querySelector('span').textContent = appId === 'terminal' ? 'Terminal' : appId === 'scribe' ? 'Scribe' : appId === 'helix' ? 'Helix' : appId === 'paint' ? 'Prism Paint' : 'VR-Clip';
+    btn.addEventListener('click', function () { launchApp(appId); });
+    bar.appendChild(btn);
+  });
+  const minimized = Object.keys(openWindows).filter(function (id) { return openWindows[id].minimized; });
+  if (minimized.length > 0) {
+    const sep = document.createElement('div');
+    sep.className = 'dock-sep';
+    bar.appendChild(sep);
+    minimized.forEach(function (appId) {
+      const chip = document.createElement('button');
+      chip.className = 'min-chip';
+      chip.innerHTML = '<i data-lucide="' + apps[appId].icon + '"></i><span></span>';
+      chip.querySelector('span').textContent = apps[appId].title;
+      chip.addEventListener('click', function () { openWindows[appId].restore(); });
+      bar.appendChild(chip);
+    });
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
+function startClock() {
+  function tick() {
+    const now = new Date();
+    const weekday = now.toLocaleDateString(undefined, { weekday: 'short' });
+    const month = now.toLocaleDateString(undefined, { month: 'short' });
+    const day = now.getDate();
+    const time = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    document.getElementById('clock').textContent = weekday + ' ' + month + ' ' + day + '  ' + time;
+  }
+  tick();
+  setInterval(tick, 1000);
+}
+
+/* ---------- Three.js starfield backdrop ---------- */
+
+function initBackdrop() {
+  if (typeof THREE === 'undefined') {
+    postNotification('Three.js did not load, so the starfield backdrop is off. The desktop still works over the plain dark background.');
+    return;
+  }
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+  } catch (e) {
+    postNotification('WebGL is unavailable in this browser, so the starfield backdrop is off. The desktop still works over the plain dark background.');
+    return;
+  }
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  document.getElementById('scene-container').appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 3000);
+  camera.position.z = 600;
+
+  const starCount = 5000;
+  const positions = new Float32Array(starCount * 3);
+  const colors = new Float32Array(starCount * 3);
+  const colorA = new THREE.Color(0x60a5fa);
+  const colorB = new THREE.Color(0xa855f7);
+  for (let i = 0; i < starCount; i++) {
+    positions[i * 3] = (Math.random() - 0.5) * 2000;
+    positions[i * 3 + 1] = (Math.random() - 0.5) * 2000;
+    positions[i * 3 + 2] = (Math.random() - 0.5) * 2000;
+    const mixed = colorA.clone().lerp(colorB, Math.random());
+    colors[i * 3] = mixed.r;
+    colors[i * 3 + 1] = mixed.g;
+    colors[i * 3 + 2] = mixed.b;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const material = new THREE.PointsMaterial({ size: 2.2, vertexColors: true, transparent: true, opacity: 0.9 });
+  const stars = new THREE.Points(geometry, material);
+  scene.add(stars);
+
+  function animate() {
+    requestAnimationFrame(animate);
+    stars.rotation.x += 0.00005;
+    stars.rotation.y += 0.0001;
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  window.addEventListener('resize', function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+}
+
+/* ---------- CDN failure check (visible failure, never silent) ---------- */
+
+function checkLibraries() {
+  const missing = [];
+  if (typeof tailwind === 'undefined') missing.push('Tailwind CSS');
+  if (typeof THREE === 'undefined') missing.push('Three.js');
+  if (typeof lucide === 'undefined') missing.push('Lucide icons');
+  if (missing.length > 0) {
+    document.getElementById('cdn-error-message').textContent =
+      'Missing: ' + missing.join(', ') + '. One or more pinned CDN links did not load.';
+    document.getElementById('cdn-error').classList.add('open');
+  }
+}
+
+/* ---------- Boot ---------- */
+
+window.addEventListener('load', function () {
+  loadFilesystem();
+  renderNotifications();
+  initBackdrop();
+  startClock();
+  renderTaskbar();
+  if (window.lucide) lucide.createIcons();
+  launchApp('terminal');
+  setTimeout(checkLibraries, 1500);
+
+  document.getElementById('notif-bell').addEventListener('click', function () {
+    const center = document.getElementById('notif-center');
+    const open = center.style.display !== 'none';
+    center.style.display = open ? 'none' : 'block';
+    if (!open) {
+      const badge = document.getElementById('notif-badge');
+      badge.style.display = 'none';
+    }
+  });
+});
+</script>
+</body>
+</html>
