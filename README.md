@@ -106,8 +106,13 @@ quietly dropped.
   read checks in the browser (see release notes).
 - Claim 4: proven by all five apps launching from one taskbar and sharing
   one window system and one file system (see release notes).
-- Claim 5: proven by the live starfield rendering behind the windows with
-  no console errors (see release notes).
+- Claim 5: proven by the headless run in which the 5,000-star scene
+  constructs and renders across animation frames with no errors
+  (`checks/webgl-starfield-test.js`), and by the WebGL fallback path
+  proven in the smoke run (desktop loads and notifies when WebGL is
+  unavailable). A visual screenshot check in a real browser with a GPU
+  was not available to this build run; the render path itself is proven
+  to execute end to end.
 
 ## What v1 does not do
 
